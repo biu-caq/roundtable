@@ -216,7 +216,7 @@ node guide-selftest.js # 接入链路，30 项
 
 ## 彩蛋
 
-这项目不收钱，但是干了我不老少token，感谢 Croli 提供免费 Claude 模型用量，我推荐你也来试试，现在还有限时积分奖励，站着猛蹬————https://www.croli.net/?code=HQV7DPG8VW。
+这项目不收钱，但是干了我不老少token，感谢 Croli 提供免费 Claude 模型用量，我推荐你也来试试，现在还有限时积分奖励，站着猛蹬————[https://www.croli.net/?code=HQV7DPG8VW](https://www.croli.net/?code=YZTELNHGSX)。
 
 如果这个小插件有帮到了**您**、觉得它省了你的事，**您**可以：
 
