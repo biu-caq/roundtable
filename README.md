@@ -225,11 +225,6 @@ node guide-selftest.js # 接入链路，30 项
 2. **不会数3。**
 3. one more thing ———— 多场景办公辅助神器即将上线，敬请关注。
 
-<p align="center">
-  <!-- 把赞赏码图片存成 assets/zanshang.png，然后取消下面这行注释 -->
-  <!-- <img src="./assets/zanshang.png" width="220" alt="微信赞赏码"> -->
-  <em>赞赏码待补</em>
-</p>
 
 
 ## License
