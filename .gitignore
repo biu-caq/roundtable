@@ -1,0 +1,11 @@
+# 运行时数据：库、token、日志、pid，都不进仓库
+data/
+*.db
+*.db-shm
+*.db-wal
+token.txt
+hub.pid
+*.log
+.DS_Store
+*.bak*
+node_modules/

@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  圆桌 Hub 的 launchd 常驻配置模板。
+  用法：把下面的 __SERVICE_DIR__ 换成仓库的绝对路径，__HOME__ 换成你的家目录，
+  存成 ~/Library/LaunchAgents/com.roundtable.hub.plist，然后：
+    launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.roundtable.hub.plist
+  卸载：
+    launchctl bootout gui/$(id -u) ~/Library/LaunchAgents/com.roundtable.hub.plist
+-->
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.roundtable.hub</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>__SERVICE_DIR__/launchd-hub.sh</string>
+  </array>
+  <key>WorkingDirectory</key>
+  <string>__SERVICE_DIR__</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>ROUNDTABLE_HOME</key>
+    <string>__HOME__/.roundtable</string>
+    <key>ROUNDTABLE_HOST</key>
+    <string>127.0.0.1</string>
+    <key>ROUNDTABLE_PORT</key>
+    <string>8791</string>
+    <key>PATH</key>
+    <string>/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+  </dict>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>ProcessType</key>
+  <string>Background</string>
+  <key>StandardOutPath</key>
+  <string>__HOME__/.roundtable/hub.log</string>
+  <key>StandardErrorPath</key>
+  <string>__HOME__/.roundtable/hub.log</string>
+</dict>
+</plist>
