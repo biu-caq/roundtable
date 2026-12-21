@@ -157,6 +157,17 @@ CREATE TABLE IF NOT EXISTS artifacts(
   message_seq INTEGER, created_at INTEGER,
   UNIQUE(room_id, path)
 );
+-- v1.9：harness 设置（昵称、头像、是否连接、会话绑定）。按 harness（agent_id）全局生效。
+CREATE TABLE IF NOT EXISTS harnesses(
+  agent_id TEXT PRIMARY KEY,
+  platform TEXT DEFAULT '',
+  nickname TEXT DEFAULT '',
+  avatar_url TEXT DEFAULT '',
+  enabled INTEGER DEFAULT 1,
+  session_id TEXT DEFAULT '',
+  session_title TEXT DEFAULT '',
+  updated_at INTEGER
+);
 CREATE INDEX IF NOT EXISTS idx_artifacts_room ON artifacts(room_id, message_seq);
 CREATE INDEX IF NOT EXISTS idx_msg_wakes ON messages(room_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_consumers_agent ON consumers(room_id, agent_id);
@@ -336,6 +347,13 @@ function claimDeliveriesRaw(rid, consumerId, limit, leaseMs, wakeOnly = false) {
   let c = db.prepare('SELECT * FROM consumers WHERE room_id=? AND consumer_id=?').get(rid, consumerId);
   if (!c) throw Object.assign(new Error(`consumer(${consumerId}) 不存在，请先注册`), { status: 404 });
   if (c.status !== 'active') throw Object.assign(new Error('consumer 已停用'), { status: 409 });
+  // v1.9：harness 被主持人设为「未连接到圆桌」时，不投递也不推进游标（重新连接后继续收）
+  if (harnessDisabled(c.agent_id)) {
+    return {
+      room_id: rid, consumer_id: consumerId, count: 0, messages: [], delivery_ids: [],
+      last_seq: c.cursor_seq, disabled: true,
+    };
+  }
 
   const t = now();
   db.exec('BEGIN IMMEDIATE');
@@ -839,7 +857,8 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (p === '/v1/info' && req.method === 'GET') return send(res, 200, {
-      name: 'roundtable-hub', version: '1.8.0', uptime_sec: Math.floor(process.uptime()),
+      name: 'roundtable-hub', version: '1.9.0', uptime_sec: Math.floor(process.uptime()),
+      harnesses: 'nickname / avatar / connect toggle / session binding',
       home: HOME, rooms: db.prepare('SELECT COUNT(*) c FROM rooms').get().c,
       max_msg_chars: MAX_MSG_CHARS, agent_auth: 'x-rt-agent-token (HMAC 派生)',
       loop_guard: `window ${CHAIN_WINDOW_SEC}s, pair ${MAX_PAIR_WAKES}, total ${MAX_WAKES_PER_WINDOW}`,
@@ -874,6 +893,100 @@ const server = http.createServer(async (req, res) => {
         agent_id: b.agent_id, token: secret,
         note: 'token 只显示这一次；适配器可用 RT_AGENT_TOKEN_FILE 保存到 0600 文件',
       });
+    }
+
+    // v1.9：harness 设置（昵称 / 头像 / 连接开关 / 会话绑定），仅主 token 可管理
+    if (p === '/v1/harnesses' && req.method === 'GET') {
+      if (!mainAuth) return send(res, 403, { error: '仅主 token 可管理 harness 设置' });
+      return send(res, 200, { harnesses: listHarnesses(), human: humanProfile() });
+    }
+    if (p === '/v1/profile' && req.method === 'POST') {
+      if (!mainAuth) return send(res, 403, { error: '仅主 token 可修改人类用户资料' });
+      const b = await json(req);
+      const id = 'human:console';
+      const prev = harnessOf(id) || {};
+      let nickname = prev.nickname || '';
+      let avatarUrl = prev.avatar_url || '';
+      if ('nickname' in b) nickname = String(b.nickname == null ? '' : b.nickname).trim().slice(0, 40);
+      if ('avatar_url' in b) {
+        const av = String(b.avatar_url == null ? '' : b.avatar_url).trim();
+        if (av && !/^(https?:\/\/|\/assets\/|data:image\/(png|jpeg|jpg|webp|gif);base64,)/i.test(av)) {
+          return send(res, 400, { error: 'avatar_url 只接受 http(s) 地址、/assets/ 路径或 data:image/... 图片' });
+        }
+        if (av.length > 400000) return send(res, 413, { error: '头像图片过大（上限约 400KB）' });
+        avatarUrl = av;
+      }
+      db.prepare(`INSERT INTO harnesses(agent_id,platform,nickname,avatar_url,enabled,session_id,session_title,updated_at)
+                  VALUES(?,?,?,?,?,?,?,?)
+                  ON CONFLICT(agent_id) DO UPDATE SET
+                    nickname=excluded.nickname, avatar_url=excluded.avatar_url, updated_at=excluded.updated_at`)
+        .run(id, '', nickname, avatarUrl, 1, '', '', now());
+      busEvent('harness', { type: 'profile_updated', agent_id: id });
+      return send(res, 200, { ok: true, human: humanProfile() });
+    }
+    const hsm = p.match(/^\/v1\/harnesses\/([^/]+)\/sessions$/);
+    if (hsm && req.method === 'GET') {
+      if (!mainAuth) return send(res, 403, { error: '仅主 token 可管理 harness 设置' });
+      const agentId = decodeURIComponent(hsm[1]);
+      const type = harnessTypeOf(agentId);
+      const supported = canBindSession(agentId, type);
+      return send(res, 200, {
+        agent_id: agentId, harness: type, supported,
+        sessions: supported ? listHarnessSessions(type) : [],
+      });
+    }
+    const hset = p.match(/^\/v1\/harnesses\/([^/]+)$/);
+    if (hset && (req.method === 'POST' || req.method === 'PATCH')) {
+      if (!mainAuth) return send(res, 403, { error: '仅主 token 可管理 harness 设置' });
+      const agentId = decodeURIComponent(hset[1]);
+      const b = await json(req);
+      const prev = harnessOf(agentId) || {};
+      const base = db.prepare("SELECT * FROM members WHERE agent_id=? AND kind='agent' LIMIT 1").get(agentId);
+      const platform = String(prev.platform || (base && base.platform) || agentId.split(':')[0] || '').toLowerCase();
+      let nickname = prev.nickname || '';
+      let avatarUrl = prev.avatar_url || '';
+      let enabled = prev.enabled == null ? 1 : (prev.enabled === 0 ? 0 : 1);
+      let sessionId = prev.session_id || '';
+      let sessionTitle = prev.session_title || '';
+      if ('nickname' in b) {
+        nickname = String(b.nickname == null ? '' : b.nickname).trim().slice(0, 40);
+      }
+      if ('avatar_url' in b) {
+        const av = String(b.avatar_url == null ? '' : b.avatar_url).trim();
+        if (av && !/^(https?:\/\/|\/assets\/|data:image\/(png|jpeg|jpg|webp|gif);base64,)/i.test(av)) {
+          return send(res, 400, { error: 'avatar_url 只接受 http(s) 地址、/assets/ 路径或 data:image/... 图片' });
+        }
+        if (av.length > 400000) return send(res, 413, { error: '头像图片过大（上限约 400KB）' });
+        avatarUrl = av;
+      }
+      if ('enabled' in b) enabled = b.enabled ? 1 : 0;
+      const harnessType = harnessTypeOf(agentId, platform);
+      if ('session_id' in b) {
+        const sid = String(b.session_id == null ? '' : b.session_id).trim().slice(0, 200);
+        if (sid) {
+          if (!canBindSession(agentId, harnessType)) {
+            return send(res, 400, { error: '该 harness 不支持在圆桌后台绑定会话' });
+          }
+          const known = listHarnessSessions(harnessType).find((s) => s.id === sid);
+          if (!known) return send(res, 404, { error: `会话不存在：${sid}` });
+          sessionId = sid;
+          sessionTitle = known.title || String(b.session_title || '');
+          writeBindingFile(harnessType, sessionId, sessionTitle);
+        } else {
+          sessionId = ''; sessionTitle = '';
+          if (canBindSession(agentId, harnessType)) writeBindingFile(harnessType, '', '');
+        }
+      }
+      db.prepare(`INSERT INTO harnesses(agent_id,platform,nickname,avatar_url,enabled,session_id,session_title,updated_at)
+                  VALUES(?,?,?,?,?,?,?,?)
+                  ON CONFLICT(agent_id) DO UPDATE SET
+                    platform=excluded.platform, nickname=excluded.nickname, avatar_url=excluded.avatar_url,
+                    enabled=excluded.enabled, session_id=excluded.session_id, session_title=excluded.session_title,
+                    updated_at=excluded.updated_at`)
+        .run(agentId, platform, nickname, avatarUrl, enabled, sessionId, sessionTitle, now());
+      busEvent('harness', { type: 'updated', agent_id: agentId });
+      const after = listHarnesses().find((x) => x.agent_id === agentId) || null;
+      return send(res, 200, { ok: true, harness: after });
     }
 
     // v1.8：成果文件跳转。只认主 token（人类控制台），agent 一律拒绝——否则任何 agent 都能让你屏幕上弹访达。
@@ -1529,7 +1642,12 @@ function sendMessage(req, res, rid, b) {
   const fromAuth = actorInRoom(req, rid, b.from);
   if (!fromAuth.ok) return send(res, fromAuth.code, fromAuth.body);
   const from = fromAuth.member;
-  let recipients = normalizeRecipients(b.to);
+  // v1.9：to 里允许写昵称 / harness 名称 / @昵称，统一解析成房间成员 agent_id
+  let recipients = [];
+  for (const rawTo of normalizeRecipients(b.to)) {
+    const resolved = rawTo === ALL_TARGET ? ALL_TARGET : resolveRecipientId(rid, rawTo);
+    if (resolved && !recipients.includes(resolved)) recipients.push(resolved);
+  }
   let recipientMembers = [];
   for (const recipient of recipients) {
     if (recipient === ALL_TARGET) continue;
@@ -1670,10 +1788,224 @@ function roomDetail(res, rid) {
   });
 }
 
+// ---------- v1.9：harness 设置（昵称 / 头像 / 连接开关 / 会话绑定） ----------
+const HARNESS_LABELS = {
+  dsh: 'DSH', hermes: 'Hermes', croli: 'Croli', chatgpt: 'ChatGPT', codex: 'Codex',
+  workbuddy: 'WorkBuddy', codebuddy: 'CodeBuddy', mimodesktop: 'MiMo',
+};
+const harnessTypeOf = (agentId, platform = '') => {
+  const p = String(platform || String(agentId || '').split(':')[0] || '').toLowerCase();
+  return p || '';
+};
+// 会话绑定文件是 harness 级的单例，只允许对应的主身份读写，避免误改别人的绑定
+const HARNESS_BINDING_OWNER = { hermes: 'hermes:default', dsh: 'dsh:whale' };
+const canBindSession = (agentId, harnessType) => HARNESS_BINDING_OWNER[harnessType] === String(agentId || '');
+const harnessOf = (agentId) =>
+  db.prepare('SELECT * FROM harnesses WHERE agent_id=?').get(String(agentId || '')) || null;
+const harnessDisabled = (agentId) => {
+  const h = harnessOf(agentId);
+  return !!(h && h.enabled === 0);
+};
+const harnessPlatformLabel = (platform) => {
+  const p = String(platform || '').toLowerCase();
+  return HARNESS_LABELS[p] || platform || '';
+};
+const bindingFileOf = (harnessType) => {
+  if (harnessType === 'hermes') return path.join(HOME, 'hermes-binding.json');
+  if (harnessType === 'dsh') return path.join(HOME, 'dsh-binding.json');
+  return '';
+};
+function readBindingFile(harnessType) {
+  const f = bindingFileOf(harnessType);
+  if (!f) return null;
+  try {
+    const b = JSON.parse(fs.readFileSync(f, 'utf8'));
+    if (!b || typeof b.sessionId !== 'string' || !b.sessionId.trim()) return null;
+    return { sessionId: b.sessionId.trim(), title: String(b.title || ''), boundAt: Number(b.boundAt) || 0 };
+  } catch { return null; }
+}
+function writeBindingFile(harnessType, sessionId, title) {
+  const f = bindingFileOf(harnessType);
+  if (!f) return;
+  try {
+    if (!sessionId) { fs.rmSync(f, { force: true }); return; }
+    const tmp = `${f}.tmp-${process.pid}`;
+    const body = { sessionId, title: title || '', boundAt: now() };
+    fs.writeFileSync(tmp, JSON.stringify(body, null, 2) + '\n', { mode: 0o600 });
+    fs.renameSync(tmp, f);
+  } catch (e) {
+    process.stderr.write(`[roundtable] 写绑定文件失败 ${harnessType}: ${e.message}\n`);
+  }
+}
+function listHermesSessions(limit = 150) {
+  const dbFile = path.join(os.homedir(), '.hermes', 'state.db');
+  if (!fs.existsSync(dbFile)) return [];
+  let sdb = null;
+  try {
+    sdb = new DatabaseSync(dbFile, { readOnly: true });
+    const rows = sdb.prepare(`SELECT id,
+        COALESCE(NULLIF(title, ''), NULLIF(display_name, ''), '（未命名）') AS title,
+        source, message_count,
+        COALESCE(last_activity_at, started_at) AS ts
+      FROM sessions
+      WHERE COALESCE(hidden, 0) = 0 AND COALESCE(archived, 0) = 0
+      ORDER BY COALESCE(last_activity_at, started_at) DESC LIMIT ?`).all(limit);
+    return rows.map((r) => ({
+      id: String(r.id), title: String(r.title || '（未命名）'),
+      source: String(r.source || ''), message_count: Number(r.message_count || 0),
+      ts: Number(r.ts || 0) > 1e11 ? Number(r.ts) : Math.round(Number(r.ts || 0) * 1000),
+    }));
+  } catch (e) {
+    process.stderr.write(`[roundtable] 读取 Hermes 会话失败: ${e.message}\n`);
+    return [];
+  } finally {
+    try { if (sdb) sdb.close(); } catch { /* ignore */ }
+  }
+}
+function listDshSessions(limit = 150) {
+  const dir = path.join(os.homedir(), '.dsh', 'storages', 'session_projcache', 'sessions');
+  if (!fs.existsSync(dir)) return [];
+  let files = [];
+  try {
+    files = fs.readdirSync(dir).filter((f) => f.endsWith('.json')).map((f) => ({
+      f, mtime: fs.statSync(path.join(dir, f)).mtimeMs,
+    })).sort((a, b) => b.mtime - a.mtime).slice(0, limit);
+  } catch { return []; }
+  const out = [];
+  for (const { f, mtime } of files) {
+    try {
+      const d = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'));
+      const rec = d && d.record ? d.record : {};
+      const rows = rec.rows || {};
+      let title = '';
+      if (rows.title && rows.title.val) title = String(rows.title.val);
+      else if (rows.titleSnapshot && rows.titleSnapshot.val && rows.titleSnapshot.val.title) title = String(rows.titleSnapshot.val.title);
+      const id = f.replace(/\.json$/, '');
+      out.push({
+        id, title: title || '（未命名）', source: 'dsh',
+        cwd: (rec.identity && rec.identity.cwd) || '',
+        ts: Number((rec.identity && rec.identity.createdAt) || mtime),
+      });
+    } catch { /* 跳过损坏的缓存文件 */ }
+  }
+  return out;
+}
+function listHarnessSessions(harnessType) {
+  if (harnessType === 'hermes') return listHermesSessions();
+  if (harnessType === 'dsh') return listDshSessions();
+  return [];
+}
+function listHarnesses() {
+  const rows = new Map();
+  const add = (agentId, platform, displayName) => {
+    const id = String(agentId || '').trim();
+    if (!id || id.startsWith('human:') || rows.has(id)) return;
+    rows.set(id, {
+      agent_id: id,
+      platform: String(platform || id.split(':')[0] || '').toLowerCase(),
+      display_name: String(displayName || id),
+    });
+  };
+  for (const m of db.prepare("SELECT agent_id, platform, display_name FROM members WHERE kind='agent' ORDER BY joined_at").all()) {
+    add(m.agent_id, m.platform, m.display_name);
+  }
+  for (const c of db.prepare('SELECT DISTINCT agent_id, platform FROM consumers').all()) {
+    add(c.agent_id, c.platform, c.agent_id);
+  }
+  for (const k of db.prepare('SELECT agent_id FROM agent_keys WHERE revoked_at IS NULL').all()) {
+    add(k.agent_id, '', k.agent_id);
+  }
+  try {
+    for (const f of fs.readdirSync(path.join(HOME, 'keys'))) {
+      if (!f.endsWith('.txt')) continue;
+      const id = f.replace(/\.txt$/, '').replace(/_/, ':');
+      add(id, id.split(':')[0], id);
+    }
+  } catch { /* 无 keys 目录 */ }
+  for (const h of db.prepare('SELECT * FROM harnesses').all()) {
+    add(h.agent_id, h.platform || h.agent_id.split(':')[0], h.agent_id);
+  }
+  const out = [];
+  for (const base of rows.values()) {
+    const h = harnessOf(base.agent_id) || {};
+    const platform = String(h.platform || base.platform || base.agent_id.split(':')[0] || '').toLowerCase();
+    const harnessType = harnessTypeOf(base.agent_id, platform);
+    const canBind = canBindSession(base.agent_id, harnessType);
+    const binding = canBind ? readBindingFile(harnessType) : null;
+    const sessionId = (binding && binding.sessionId) || '';
+    let sessionTitle = (binding && binding.title) || '';
+    if (sessionId && !sessionTitle && h.session_id === sessionId) sessionTitle = h.session_title || '';
+    if (sessionId && !sessionTitle) {
+      const found = listHarnessSessions(harnessType).find((s) => s.id === sessionId);
+      if (found) sessionTitle = found.title || '';
+    }
+    const avatarUrl = h.avatar_url || '';
+    out.push({
+      agent_id: base.agent_id,
+      platform,
+      platform_label: harnessPlatformLabel(platform) || platform,
+      harness_name: harnessPlatformLabel(platform) || platform || base.agent_id.split(':')[0],
+      display_name: base.display_name || base.agent_id,
+      nickname: String(h.nickname || ''),
+      avatar_url: avatarUrl,
+      effective_avatar_url: avatarUrl || avatarFor({ kind: 'agent', platform, agent_id: base.agent_id }),
+      enabled: !(h && h.enabled === 0),
+      session_id: sessionId,
+      session_title: sessionTitle,
+      binding_supported: canBind,
+      updated_at: Number(h.updated_at || 0),
+    });
+  }
+  out.sort((a, b) => String(a.harness_name).localeCompare(String(b.harness_name)) || a.agent_id.localeCompare(b.agent_id));
+  return out;
+}
+// 把 @昵称 / @harness 名称 / @platform 解析成房间内的 agent_id（仅限本房间成员）
+function resolveRecipientId(rid, raw) {
+  let r = String(raw || '').trim();
+  if (!r) return r;
+  if (r === ALL_TARGET) return ALL_TARGET;
+  if (r.startsWith('@')) r = r.slice(1);
+  if (getMember(rid, r)) return r;
+  const low = r.toLowerCase();
+  const agents = db.prepare("SELECT * FROM members WHERE room_id=? AND kind='agent' ORDER BY joined_at").all(rid);
+  const nickOf = (m) => {
+    const h = harnessOf(m.agent_id);
+    return h && h.nickname ? String(h.nickname).trim() : '';
+  };
+  let hit = agents.find((m) => nickOf(m) && nickOf(m).toLowerCase() === low);
+  if (hit) return hit.agent_id;
+  hit = agents.find((m) => String(m.display_name || '').trim().toLowerCase() === low);
+  if (hit) return hit.agent_id;
+  hit = agents.find((m) => String(m.agent_id || '').toLowerCase() === low);
+  if (hit) return hit.agent_id;
+  const byHarness = agents.filter((m) => {
+    const p = String(m.platform || m.agent_id.split(':')[0] || '').toLowerCase();
+    return p && (p === low || String(HARNESS_LABELS[p] || '').toLowerCase() === low);
+  });
+  if (byHarness.length === 1) return byHarness[0].agent_id;
+  return r;
+}
+function humanProfile() {
+  const id = 'human:console';
+  const h = harnessOf(id) || {};
+  const mb = db.prepare("SELECT display_name FROM members WHERE agent_id=? AND kind='human' LIMIT 1").get(id);
+  return {
+    agent_id: id,
+    display_name: (mb && mb.display_name) || '人类主持',
+    nickname: String(h.nickname || ''),
+    avatar_url: String(h.avatar_url || ''),
+    effective_avatar_url: h.avatar_url || '/assets/avatars/human.svg',
+    updated_at: Number(h.updated_at || 0),
+  };
+}
 function memberJson(m) {
+  const h = harnessOf(m.agent_id);
   return {
     agent_id: m.agent_id, display_name: m.display_name, platform: m.platform, kind: m.kind,
-    avatar_url: avatarFor(m),
+    nickname: (h && h.nickname) || '',
+    harness_name: harnessPlatformLabel(m.platform) || String(m.platform || ''),
+    connected: !(h && h.enabled === 0),
+    avatar_url: (h && h.avatar_url) || avatarFor(m),
     // v1.6：null/未定义（老库行）按允许处理，保持老成员行为不变
     can_mention: m.kind === 'human' ? null : !(m.can_mention === 0),
     // v1.7：房内职级。人类恒为 0（P0）；agent 1–10；null = 未定级

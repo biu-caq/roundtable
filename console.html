@@ -89,7 +89,7 @@
   .rooms-foot{flex:none;padding:12px;border-top:1px solid var(--line)}
 
   /* ---------- 主栏（§7） ---------- */
-  .chat{display:flex;flex-direction:column;overflow:hidden}
+  .chat{display:flex;flex-direction:column;overflow:hidden;position:relative}
   .chat-head{flex:none;display:flex;align-items:center;gap:12px;min-height:68px;padding:12px 20px;border-bottom:1px solid var(--line)}
   .chat-title{flex:1;min-width:0}
   .title-row{display:flex;align-items:center;gap:10px;min-width:0}
@@ -377,6 +377,44 @@
   .help{margin:0 0 16px;font-size:12px;line-height:1.6;color:var(--ink-2)}
   .modal-foot{display:flex;justify-content:flex-end;gap:8px}
 
+  /* ---------- v1.9：Harness 设置 + 昵称提示 banner（房间标题下方浮动） ---------- */
+  .harness-banner{position:absolute;top:74px;left:20px;right:20px;z-index:25;display:flex;align-items:center;gap:8px;padding:6px 10px;
+    border:1px solid #f3c98b;border-radius:10px;background:#fff7e8;color:#c2620a;font-size:12px;font-weight:600;line-height:1.4;
+    box-shadow:0 6px 18px rgba(194,98,10,.14);transition:opacity .28s ease}
+  .chat.has-banner .msgs{padding-top:70px}
+  .harness-banner.hiding{opacity:0}
+  .harness-banner .hb-text{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .harness-banner .btn{flex:none;color:#c2620a;border-color:#f0b96a;background:#fff;height:26px;padding:0 8px;font-size:11px}
+  .harness-banner .btn:hover{background:#ffefd2}
+  .modal-card.wide{width:min(760px,100%);max-height:min(88vh,860px);overflow:auto}
+  .h-card{display:grid;grid-template-columns:78px minmax(0,1fr);gap:14px;padding:14px;margin-bottom:12px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
+  .h-body{min-width:0}
+  .h-av{display:flex;flex-direction:column;align-items:center;gap:8px}
+  .h-av img{width:56px;height:56px;border-radius:14px;object-fit:cover;border:1px solid var(--line);background:var(--surface-soft)}
+  .h-av .h-av-btns{display:flex;gap:4px;flex-wrap:wrap;justify-content:center}
+  .h-av .btn{padding:0 7px;height:24px;font-size:11px;line-height:22px;cursor:pointer}
+  .h-name{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+  .h-name b{font-size:15px}
+  .h-name .mem-id{font-size:11px}
+  .h-toggle{margin-left:auto;display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:600;color:var(--ink-2);cursor:pointer}
+  .h-toggle input{accent-color:var(--primary);width:15px;height:15px}
+  .h-row{display:flex;align-items:center;gap:8px;margin-bottom:9px}
+  .h-row>label{flex:none;width:62px;font-size:12px;font-weight:600;color:var(--ink-2)}
+  .h-row input[type=text],.h-row select{flex:1;min-width:0;height:34px;padding:0 10px;border:1px solid var(--line-strong);border-radius:var(--r-ctl);background:var(--surface);font:13px var(--font);color:var(--ink)}
+  .h-row input[type=text]:focus,.h-row select:focus{outline:none;border-color:var(--primary);box-shadow:0 0 0 3px var(--primary-soft)}
+  .h-row.h-foot{justify-content:space-between;margin-bottom:0}
+  .h-hint{font-size:11px;color:var(--ink-2);line-height:1.5}
+  .h-hint.ok{color:#1a7f37}
+  .h-hint.err{color:#b42318}
+  .pill.disconnected{background:#fde8e8;color:#b42318}
+  .pill.harness-plat{background:var(--surface-soft);color:var(--ink-2);font-weight:500}
+  @media (max-width:899px){
+    .harness-banner{left:12px;right:12px;top:66px;font-size:11px}
+    .chat.has-banner .msgs{padding-top:58px}
+    .h-card{grid-template-columns:1fr}
+    .h-av{flex-direction:row;justify-content:flex-start}
+  }
+
   /* ---------- 动效（§10） ---------- */
   @keyframes riseIn{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
   @keyframes msgIn{from{opacity:0}to{opacity:1}}
@@ -474,6 +512,11 @@
         </div>
       </div>
     </div>
+    <div class="harness-banner" id="harnessBanner" hidden>
+      <span class="hb-text" id="harnessBannerText"></span>
+      <button class="btn sm" id="bannerIgnore" type="button">忽略</button>
+      <button class="btn sm" id="bannerSetNickname" type="button">去设置昵称</button>
+    </div>
     <div class="msgs" id="msgs" aria-label="消息"></div>
     <div class="composer-shell">
       <div class="composer-box">
@@ -533,7 +576,17 @@
       <input id="tokenbox" type="password" autocomplete="off" spellcheck="false" placeholder="输入新的 token">
     </div>
     <p class="help">token 不会以明文显示。首次打开页面时会从链接自动读取并保存在本浏览器。</p>
+    <div class="field"><button class="btn block" id="openHarnessSettings" type="button">Harness 设置（昵称 / 头像 / 会话绑定）</button></div>
     <div class="modal-foot"><button class="btn" id="closeSettings2" type="button">取消</button><button class="btn pri" id="saveSettings" type="button">保存</button></div>
+  </div>
+</div>
+
+<div class="modal" id="harnessModal" hidden>
+  <div class="modal-card wide" role="dialog" aria-modal="true" aria-labelledby="harnessTitle">
+    <div class="modal-head"><h2 id="harnessTitle">Harness 设置</h2><button class="icon-btn" id="closeHarness" type="button" aria-label="关闭"><svg class="ic"><use href="#i-close"/></svg></button></div>
+    <p class="help">为每个 harness 设置昵称、头像、会话绑定和是否连接到圆桌。设置昵称后可在聊天室用 @昵称 唤醒；未设置昵称时可用 @harness 名称 唤醒。头像与昵称保存后会立即显示在聊天室里（平台名称会保留显示）。</p>
+    <div id="harnessList"><div class="list-empty">加载中…</div></div>
+    <div class="modal-foot"><button class="btn" id="closeHarness2" type="button">关闭</button></div>
   </div>
 </div>
 
@@ -570,7 +623,7 @@
   const lastMsgCache = new Map();   // room_id -> { count, msg }
   let connFail = 0, connErr = '';
   let mentionState = { open:false, start:0, end:0, query:'', items:[], active:0 };
-  const PLATFORM_LABEL = { dsh:'DSH', hermes:'Hermes', chatgpt:'ChatGPT', codex:'Codex', workbuddy:'WorkBuddy', codebuddy:'CodeBuddy' };
+  const PLATFORM_LABEL = { dsh:'DSH', hermes:'Hermes', croli:'Croli', chatgpt:'ChatGPT', codex:'Codex', workbuddy:'WorkBuddy', codebuddy:'CodeBuddy', mimodesktop:'MiMo' };
 
   const icon = (name) => `<svg class="ic" aria-hidden="true"><use href="#i-${name}"></use></svg>`;
 
@@ -683,8 +736,50 @@
     loadRooms().catch(() => {});
   }
 
+  let bannerIgnoredKey = '', bannerFading = false;
+  function harnessBannerKey(){
+    const ms = (cur && cur.members) || [];
+    const missing = ms.filter(m => m.kind === 'agent' && !String(m.nickname || '').trim()).map(m => m.agent_id).sort();
+    return cur ? (cur.room_id + '|' + missing.join(',')) : '';
+  }
+  function dismissHarnessBanner(){
+    const el = $('harnessBanner');
+    if (!el || el.hidden || bannerFading) return;
+    bannerIgnoredKey = harnessBannerKey();
+    bannerFading = true;
+    el.classList.add('hiding');
+    setTimeout(() => {
+      el.hidden = true;
+      el.classList.remove('hiding');
+      const chat = el.closest('.chat'); if (chat) chat.classList.remove('has-banner');
+      bannerFading = false;
+    }, 280);
+  }
+  function renderHarnessBanner(){
+    const el = $('harnessBanner');
+    if (!el || bannerFading) return;
+    const ms = (cur && cur.members) || [];
+    const missing = ms.filter(m => m.kind === 'agent' && !String(m.nickname || '').trim());
+    if (!cur || !missing.length || harnessBannerKey() === bannerIgnoredKey){
+      el.hidden = true;
+      const chat = el.closest('.chat'); if (chat) chat.classList.remove('has-banner');
+      return;
+    }
+    const names = missing.map(m => m.harness_name || platformLabelOf(m.platform) || m.display_name || m.agent_id).join('、');
+    const msg = `建议为未设置昵称的 harness 设置昵称：${names}（未设置时可用 @harness 名称 唤醒，设置后可用 @昵称 唤醒）`;
+    $('harnessBannerText').textContent = msg;
+    $('harnessBannerText').title = msg;
+    const ch = document.querySelector('.chat-head');
+    if (ch) el.style.top = (ch.offsetHeight + 6) + 'px';
+    el.classList.remove('hiding');
+    el.hidden = false;
+    const chat = el.closest('.chat'); if (chat) chat.classList.add('has-banner');
+  }
+  $('bannerIgnore').onclick = dismissHarnessBanner;
+
   function renderHead(r){
     const head = $('roomhead');
+    renderHarnessBanner();
     if (!r){
       head.innerHTML = '<span class="nm">未选择房间</span><span class="sub">从左侧选一个房间，或新建一个</span>';
       $('topbarRoom').textContent = '圆桌';
@@ -772,10 +867,13 @@
     if (m.kind === 'approval'){
       // v1.8：审批消息 —— 正文位置渲染审批卡片，状态由 approvals 轮询驱动
       d.className = 'm';
-      const apSender = memberOf(m.from) || { agent_id: m.from, display_name: m.from_name, platform: 'system', kind: 'agent' };
+      const apMember = memberOf(m.from);
+      const apSender = apMember || { agent_id: m.from, display_name: m.from_name, platform: 'system', kind: 'agent' };
+      const apName = apMember && apMember.nickname ? apMember.nickname : (m.from_name || m.from);
+      const apPlat = apMember && apMember.kind === 'agent' ? platformLabelOf(apMember.platform) : '';
       d.innerHTML = `<span class="avatar-wrap">${avatarHtml(apSender)}</span>
         <div class="content">
-          <div class="hd"><b class="who">${esc(m.from_name || m.from)}</b><span class="tag">审批</span><span class="when" title="${esc(fullTime(m.created_at))}">#${m.seq} · ${fmtTime(m.created_at)}</span></div>
+          <div class="hd"><b class="who">${esc(apName)}</b>${apPlat ? `<span class="pill harness-plat">${esc(apPlat)}</span>` : ''}<span class="tag">审批</span><span class="when" title="${esc(fullTime(m.created_at))}">#${m.seq} · ${fmtTime(m.created_at)}</span></div>
           <div class="bd"><div data-appr-slot="${esc(m.ref_id == null ? '' : String(m.ref_id))}"></div></div>
         </div>`;
       lastFrom = m.from;
@@ -783,6 +881,9 @@
     }
     d.className = 'm' + (mine ? ' mine' : '') + (m.loop_guard ? ' capped' : '') + (lastFrom === m.from ? ' grouped' : '');
     const sender = memberOf(m.from) || { agent_id: m.from, display_name: m.from_name, platform: 'system', kind: 'agent' };
+    // v1.9：显示昵称（若有）+ 保留平台名
+    const senderName = (sender && sender.nickname) ? sender.nickname : (m.from_name || m.from);
+    const senderPlat = (sender && sender.kind === 'agent' && m.kind !== 'system') ? platformLabelOf(sender.platform) : '';
     // v1.8：消息里出现已登记的成果文件时，正文换成文件卡片；正文只有那条路径的话就不再重复显示文字
     const arts = Array.isArray(m.artifacts) ? m.artifacts : [];
     let body = esc(m.text);
@@ -793,7 +894,7 @@
     }
     d.innerHTML = `<span class="avatar-wrap">${avatarHtml(sender)}</span>
       <div class="content">
-        <div class="hd"><b class="who">${esc(m.from_name || m.from)}${m.kind !== 'system' ? rankBadge(memberOf(m.from)) : ''}</b>${toPill}${replyPill}${tag}<span class="when" title="${esc(fullTime(m.created_at))}">#${m.seq} · ${fmtTime(m.created_at)}</span></div>
+        <div class="hd"><b class="who">${esc(senderName)}${m.kind !== 'system' ? rankBadge(memberOf(m.from)) : ''}</b>${senderPlat ? `<span class="pill harness-plat">${esc(senderPlat)}</span>` : ''}${toPill}${replyPill}${tag}<span class="when" title="${esc(fullTime(m.created_at))}">#${m.seq} · ${fmtTime(m.created_at)}</span></div>
         <div class="bd">${body}${arts.length ? fileRowHtml(arts) : ''}</div>
       </div>`;
     lastFrom = m.from;
@@ -883,7 +984,7 @@
     const removed = (cur && Array.isArray(cur.removed)) ? cur.removed : [];
     const sig = JSON.stringify([
       hubIs17(),   // Hub 能力变化（例如重启升级）也要重绘
-      ms.map(m => [m.agent_id, m.display_name, m.platform, m.kind, m.avatar_url, m.can_mention, m.rank, m.last_seen_at]),
+      ms.map(m => [m.agent_id, m.display_name, m.nickname, m.platform, m.kind, m.avatar_url, m.can_mention, m.rank, m.last_seen_at, m.connected ? 1 : 0]),
       ((cur && Array.isArray(cur.obligations)) ? cur.obligations : []).map((o) => [o.agent_id, o.status]),
       removed.map(x => [x.agent_id, x.display_name, x.avatar_url, x.removed_at]),
     ]);
@@ -892,7 +993,7 @@
     const box = $('members');
     const ob = (cur && Array.isArray(cur.obligations)) ? cur.obligations : [];
     const rows = membersSorted().map(m => {
-      const name = m.display_name || m.agent_id;
+      const name = m.nickname ? m.nickname : (m.display_name || m.agent_id);
       const platform = PLATFORM_LABEL[String(m.platform || '').toLowerCase()] || m.platform || '';
       const owed = ob.filter((o) => o.agent_id === m.agent_id);
       const late = owed.filter((o) => o.status === 'overdue').length;
@@ -900,7 +1001,7 @@
       const head = `<span class="avatar-wrap">${avatarHtml(m)}</span>
         <div class="mem-body"><div class="mem-name"><span class="nm2" title="${esc(name)}">${esc(name)}</span>${rankBadge(m)}${m.kind === 'human' ? '<span class="pill human">人类</span>' : ''}</div>
           <div class="mem-id">${esc(m.agent_id)}</div></div>
-        <div class="mem-meta">${platform ? `<span class="pill">${esc(platform)}</span>` : ''}${owedHtml}<span>${fmtAgo(m.last_seen_at)}</span></div>`;
+        <div class="mem-meta">${platform ? `<span class="pill">${esc(platform)}</span>` : ''}${m.kind === 'agent' && m.connected === false ? '<span class="pill disconnected" title="已在 Harness 设置里关闭连接，不会被圆桌唤醒">未连接</span>' : ''}${owedHtml}<span>${fmtAgo(m.last_seen_at)}</span></div>`;
       if (m.kind !== 'agent') return `<div class="mem"><div class="mem-main">${head}</div></div>`;
       const can = m.can_mention !== false;   // 旧版 Hub 不返回该字段：按允许显示
       const rankOpts = [''].concat(Array.from({ length: 10 }, (_, i) => String(i + 1)))
@@ -1403,8 +1504,210 @@
   $('settingsModal').addEventListener('mousedown', (e) => { if (e.target === $('settingsModal')) closeSettings(); });
   $('settingsModal').addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.tagName === 'INPUT'){ e.preventDefault(); saveSettings(); } });
 
+  // ---------- v1.9：Harness 设置（昵称 / 头像 / 会话绑定 / 连接开关） ----------
+  let harnessData = [], humanData = null;
+  function openHarnessSettings(){
+    $('harnessModal').hidden = false;
+    loadHarnessSettings();
+  }
+  function closeHarnessSettings(){ $('harnessModal').hidden = true; }
+  $('openHarnessSettings').onclick = () => { closeSettings(); openHarnessSettings(); };
+  $('bannerSetNickname').onclick = openHarnessSettings;
+  $('closeHarness').onclick = closeHarnessSettings;
+  $('closeHarness2').onclick = closeHarnessSettings;
+  $('harnessModal').addEventListener('mousedown', (e) => { if (e.target === $('harnessModal')) closeHarnessSettings(); });
+  async function loadHarnessSettings(){
+    const box = $('harnessList');
+    box.innerHTML = '<div class="list-empty">加载中…</div>';
+    try {
+      const d = await api('GET', '/v1/harnesses');
+      harnessData = d.harnesses || [];
+      humanData = d.human || null;
+      renderHarnessSettings();
+    } catch(e){
+      box.innerHTML = `<div class="list-empty">加载失败：${esc(e.message)}</div>`;
+    }
+  }
+  function renderHarnessSettings(){
+    const box = $('harnessList');
+    if (!harnessData.length && !humanData){
+      box.innerHTML = '<div class="list-empty">还没有发现 harness（房间里有 agent 成员，或 ~/.roundtable/keys 有 key 时会自动出现）</div>';
+      return;
+    }
+    const humanCard = humanData ? `<div class="h-card" data-kind="human" data-agent="human:console">
+        <div class="h-av">
+          <img src="${esc(humanData.effective_avatar_url || '/assets/avatars/human.svg')}" alt="" data-av-img onerror="this.onerror=null;this.src='/assets/avatars/human.svg'">
+          <input type="hidden" data-av-value value="${esc(humanData.avatar_url || '')}">
+          <div class="h-av-btns">
+            <label class="btn sm" title="上传本地图片作头像">上传<input type="file" accept="image/*" data-act="avatar-file" hidden></label>
+            <button class="btn sm" type="button" data-act="avatar-reset" title="恢复默认头像">默认</button>
+          </div>
+        </div>
+        <div class="h-body">
+          <div class="h-name">
+            <b>${esc(humanData.nickname || humanData.display_name || '人类主持')}</b><span class="pill human">人类</span><span class="mem-id">${esc(humanData.agent_id)}</span>
+          </div>
+          <div class="h-row"><label>昵称</label>
+            <input type="text" data-field="nickname" maxlength="40" value="${esc(humanData.nickname || '')}" placeholder="未设置（默认显示 ${esc(humanData.display_name || '人类主持')}）">
+          </div>
+          <div class="h-row h-foot"><span class="h-hint" data-hint></span><button class="btn pri sm" type="button" data-act="save">保存</button></div>
+        </div>
+      </div>` : '';
+    box.innerHTML = humanCard + harnessData.map((h) => {
+      const av = h.effective_avatar_url || h.avatar_url || '/assets/avatars/agent.svg';
+      const plat = h.platform_label || platformLabelOf(h.platform) || h.platform || '';
+      const hname = h.harness_name || plat || h.display_name || h.agent_id;
+      return `<div class="h-card" data-agent="${esc(h.agent_id)}">
+        <div class="h-av">
+          <img src="${esc(av)}" alt="" data-av-img onerror="this.onerror=null;this.src='/assets/avatars/agent.svg'">
+          <input type="hidden" data-av-value value="${esc(h.avatar_url || '')}">
+          <div class="h-av-btns">
+            <label class="btn sm" title="上传本地图片作头像">上传<input type="file" accept="image/*" data-act="avatar-file" hidden></label>
+            <button class="btn sm" type="button" data-act="avatar-reset" title="恢复平台默认头像">默认</button>
+          </div>
+        </div>
+        <div class="h-body">
+          <div class="h-name">
+            <b>${esc(hname)}</b><span class="pill">${esc(plat)}</span><span class="mem-id">${esc(h.agent_id)}</span>
+            <label class="h-toggle" title="关闭后圆桌不会唤醒该 harness（消息保留，重新连接后继续收）"><input type="checkbox" data-field="enabled"${h.enabled ? ' checked' : ''}> 连接到圆桌</label>
+          </div>
+          <div class="h-row"><label>昵称</label>
+            <input type="text" data-field="nickname" maxlength="40" value="${esc(h.nickname || '')}" placeholder="未设置（可用 @${esc(hname)} 唤醒）">
+          </div>
+          ${h.binding_supported ? `<div class="h-row"><label>会话绑定</label>
+            <select data-field="session"><option value="">加载会话中…</option></select>
+            <button class="btn sm" type="button" data-act="refresh-sessions" title="重新读取会话列表">刷新</button>
+          </div>` : `<div class="h-row"><label>会话绑定</label><span class="h-hint">该 harness 不支持在圆桌后台绑定会话（由 harness 自身配置/启动参数绑定）</span></div>`}
+          <div class="h-row h-foot"><span class="h-hint" data-hint></span><button class="btn pri sm" type="button" data-act="save">保存</button></div>
+        </div>
+      </div>`;
+    }).join('');
+    box.querySelectorAll('.h-card').forEach((card) => {
+      const id = card.dataset.agent;
+      const isHuman = card.dataset.kind === 'human';
+      const h = isHuman ? (humanData || {}) : (harnessData.find(x => x.agent_id === id) || {});
+      card.querySelector('[data-act="save"]').onclick = () => (isHuman ? saveHumanCard(card) : saveHarnessCard(card, h));
+      card.querySelector('[data-act="avatar-reset"]').onclick = () => {
+        card.querySelector('[data-av-value]').value = '';
+        card.querySelector('[data-av-img]').src = h.effective_avatar_url || '/assets/avatars/agent.svg';
+      };
+      const fileInput = card.querySelector('[data-act="avatar-file"]');
+      if (fileInput) fileInput.onchange = async () => {
+        const f = fileInput.files && fileInput.files[0];
+        if (!f) return;
+        try {
+          const dataUrl = await readAvatarFile(f);
+          card.querySelector('[data-av-value]').value = dataUrl;
+          card.querySelector('[data-av-img]').src = dataUrl;
+        } catch(e){ setHarnessHint(card, '图片读取失败：' + e.message, 'err'); }
+      };
+      if (!isHuman && h.binding_supported) {
+        const sel = card.querySelector('[data-field="session"]');
+        const refresh = () => loadSessionOptions(id, sel, h.session_id, h.session_title);
+        card.querySelector('[data-act="refresh-sessions"]').onclick = refresh;
+        refresh();
+      }
+    });
+  }
+  function setHarnessHint(card, msg, cls){
+    const el = card.querySelector('[data-hint]');
+    if (!el) return;
+    el.textContent = msg || '';
+    el.className = 'h-hint' + (cls ? ' ' + cls : '');
+  }
+  function readAvatarFile(file){
+    return new Promise((resolve, reject) => {
+      if (!/^image\//.test(file.type)) { reject(new Error('不是图片文件')); return; }
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('读取失败'));
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error('图片解析失败'));
+        img.onload = () => {
+          try {
+            const size = 128;
+            const c = document.createElement('canvas');
+            c.width = size; c.height = size;
+            const ctx = c.getContext('2d');
+            const s = Math.min(img.width, img.height);
+            ctx.drawImage(img, (img.width - s) / 2, (img.height - s) / 2, s, s, 0, 0, size, size);
+            resolve(c.toDataURL('image/jpeg', 0.86));
+          } catch(e){ reject(e); }
+        };
+        img.src = String(reader.result);
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+  async function loadSessionOptions(agentId, sel, currentId, currentTitle){
+    const prev = currentId || '';
+    try {
+      const d = await api('GET', `/v1/harnesses/${encodeURIComponent(agentId)}/sessions`);
+      const list = d.sessions || [];
+      let html = '<option value="">未绑定</option>';
+      let found = false;
+      for (const s of list) {
+        const on = s.id === prev;
+        if (on) found = true;
+        html += `<option value="${esc(s.id)}" data-title="${esc(s.title || '')}"${on ? ' selected' : ''}>${esc(s.title || '（未命名）')} · ${esc(s.id)}</option>`;
+      }
+      if (prev && !found) html += `<option value="${esc(prev)}" data-title="${esc(currentTitle || '')}" selected>${esc(currentTitle || '（未命名）')} · ${esc(prev)}</option>`;
+      sel.innerHTML = html;
+    } catch(e){
+      sel.innerHTML = `<option value="">读取失败：${esc(e.message)}</option>`;
+    }
+  }
+  async function saveHumanCard(card){
+    const body = {
+      nickname: card.querySelector('[data-field="nickname"]').value.trim(),
+      avatar_url: card.querySelector('[data-av-value]').value,
+    };
+    setHarnessHint(card, '保存中…', '');
+    try {
+      const r = await api('POST', '/v1/profile', body);
+      if (r && r.human) humanData = r.human;
+      const d = await api('GET', '/v1/harnesses');
+      harnessData = d.harnesses || [];
+      if (d.human) humanData = d.human;
+      await tick();
+      renderHarnessSettings();
+      const again = $('harnessList').querySelector('.h-card[data-kind="human"]');
+      if (again) setHarnessHint(again, '已保存 ✓', 'ok');
+    } catch(e){
+      setHarnessHint(card, '保存失败：' + e.message, 'err');
+    }
+  }
+  async function saveHarnessCard(card, h){
+    const agentId = card.dataset.agent;
+    const body = {
+      nickname: card.querySelector('[data-field="nickname"]').value.trim(),
+      avatar_url: card.querySelector('[data-av-value]').value,
+      enabled: card.querySelector('[data-field="enabled"]').checked,
+    };
+    const sel = card.querySelector('[data-field="session"]');
+    if (sel) {
+      const opt = sel.options[sel.selectedIndex];
+      body.session_id = sel.value;
+      body.session_title = opt ? (opt.dataset.title || '') : '';
+    }
+    setHarnessHint(card, '保存中…', '');
+    try {
+      const r = await api('POST', `/v1/harnesses/${encodeURIComponent(agentId)}`, body);
+      const d = await api('GET', '/v1/harnesses');
+      harnessData = d.harnesses || [];
+      if (r && r.harness) harnessData = harnessData.map(x => x.agent_id === agentId ? r.harness : x);
+      await tick();
+      renderHarnessSettings();
+      const again = $('harnessList').querySelector(`.h-card[data-agent="${CSS.escape(agentId)}"]`);
+      if (again) setHarnessHint(again, '已保存 ✓', 'ok');
+    } catch(e){
+      setHarnessHint(card, '保存失败：' + e.message, 'err');
+    }
+  }
+
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
+    if (!$('harnessModal').hidden){ closeHarnessSettings(); return; }
     if (!$('settingsModal').hidden){ closeSettings(); return; }
     if (!$('moreMenu').hidden){ toggleMore(false); $('moreBtn').focus(); return; }
     if (!$('scrim').hidden){ closeDrawers(); }
@@ -1419,10 +1722,18 @@
   function avatarHtml(m){
     return `<img class="avatar" src="${esc(avatarUrlFor(m))}" alt="" loading="lazy" onerror="if(!this.dataset.f){this.dataset.f=1;this.src='/assets/avatars/agent.svg'}else{this.style.visibility='hidden'}">`;
   }
+  // v1.9：有昵称用昵称，否则用成员显示名；平台名称单独保留展示
   function nameOf(id){
     if (id === '@all') return '所有人';
     const m = memberOf(id);
-    return m ? (m.display_name || id) : id;
+    if (!m) return id;
+    return m.nickname || m.display_name || id;
+  }
+  function mentionName(m){
+    return m ? (m.nickname || m.display_name || m.agent_id) : '';
+  }
+  function platformLabelOf(p){
+    return PLATFORM_LABEL[String(p || '').toLowerCase()] || p || '';
   }
 
   // ---------- @ 菜单（§8.2 / §8.3） ----------
@@ -1431,9 +1742,9 @@
     const all = { all: true, agent_id: '@all', display_name: '所有人', platform: 'all', kind: 'agent' };
     // 顺序稳定：所有人 → Agent 按显示名排序
     const agents = (cur && cur.members || []).filter(m => m.kind === 'agent')
-      .slice().sort((x, y) => String(x.display_name || x.agent_id).localeCompare(String(y.display_name || y.agent_id), 'zh-Hans-CN') || String(x.agent_id).localeCompare(String(y.agent_id)));
+      .slice().sort((x, y) => String(mentionName(x) || x.agent_id).localeCompare(String(mentionName(y) || y.agent_id), 'zh-Hans-CN') || String(x.agent_id).localeCompare(String(y.agent_id)));
     return [all, ...agents].filter(m =>
-      !q || [m.display_name, m.agent_id, m.platform, m.all ? '所有人 everyone all' : '']
+      !q || [m.nickname, m.display_name, m.agent_id, m.platform, platformLabelOf(m.platform), m.harness_name, m.all ? '所有人 everyone all' : '']
         .some(v => String(v || '').toLowerCase().includes(q)));
   }
 
@@ -1472,7 +1783,7 @@
       $('input').removeAttribute('aria-activedescendant');
     } else {
       menu.innerHTML = mentionState.items.map((m, i) => {
-        const name = m.all ? '所有人' : (m.display_name || m.agent_id);
+        const name = m.all ? '所有人' : mentionName(m);
         const sub = m.all ? '发送给房间内全部智能体' : `${m.agent_id}${m.rank != null ? ' · P' + m.rank : ''}${m.platform ? ' · ' + (PLATFORM_LABEL[String(m.platform).toLowerCase()] || m.platform) : ''}`;
         const av = m.all ? `<span class="all-avatar">${icon('table')}</span>` : `<span class="avatar-wrap">${avatarHtml(m)}</span>`;
         return `<div class="mention-item${i === mentionState.active ? ' active' : ''}" id="mention-opt-${i}" role="option" aria-selected="${i === mentionState.active}" data-mention-index="${i}">
@@ -1505,7 +1816,7 @@
 
   function selectMention(item){
     if (!item) return;
-    const name = item.all ? '所有人' : (item.display_name || item.agent_id);
+    const name = item.all ? '所有人' : mentionName(item);
     replaceRange(mentionState.start, mentionState.end, `@${name} `);
     hideMentionMenu();
     updateComposerHint();
@@ -1517,7 +1828,7 @@
     const pos = input.selectionStart == null ? input.value.length : input.selectionStart;
     const before = input.value.slice(0, pos);
     const lead = before && !/\s$/.test(before) ? ' ' : '';
-    replaceRange(pos, input.selectionEnd == null ? pos : input.selectionEnd, lead + (item ? `@${item.display_name || item.agent_id} ` : '@'));
+    replaceRange(pos, input.selectionEnd == null ? pos : input.selectionEnd, lead + (item ? `@${mentionName(item)} ` : '@'));
     if (!item) updateMentionMenu();
     input.focus();
   }
@@ -1538,18 +1849,30 @@
   }
 
   function parseRecipients(text){
+    const src = String(text || '');
     const agents = (cur && cur.members || []).filter(m => m.kind === 'agent');
-    const candidates = [
-      { all: true, names: ['所有人', 'all', '@all'] },
-      ...agents.map(m => ({ id: m.agent_id, names: [m.display_name, m.agent_id].filter(Boolean) })),
-    ];
     const found = [];
-    for (const match of text.matchAll(/@([^\s@,，]+)/g)) {
-      const token = match[1].replace(/[.。!！?？:：;；]+$/, '').toLowerCase();
-      const candidate = candidates.find(c => c.names.some(n => String(n).toLowerCase() === token));
-      if (!candidate) continue;
-      const id = candidate.all ? '@all' : candidate.id;
-      if (!found.includes(id)) found.push(id);
+    const add = (id) => { if (id && !found.includes(id)) found.push(id); };
+    // @所有人
+    if (/@所有人/.test(src) || /@all(?![A-Za-z0-9_])/i.test(src)) add('@all');
+    // v1.9：支持 @昵称、@显示名、@agent_id、@harness 平台名（大小写不敏感，长名优先）
+    const cands = [];
+    for (const m of agents) {
+      const aliases = [m.nickname, m.display_name, m.agent_id, m.platform, platformLabelOf(m.platform), m.harness_name]
+        .map(v => String(v || '').trim()).filter(Boolean);
+      cands.push({ id: m.agent_id, aliases: [...new Set(aliases)] });
+    }
+    const flat = [];
+    for (const c of cands) for (const a of c.aliases) flat.push({ id: c.id, alias: a });
+    flat.sort((a, b) => b.alias.length - a.alias.length);
+    const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const seen = new Set();
+    for (const { id, alias } of flat) {
+      const k = id + '\u0000' + alias.toLowerCase();
+      if (seen.has(k)) continue;
+      seen.add(k);
+      const tail = /[A-Za-z0-9_]$/.test(alias) ? '(?![A-Za-z0-9_])' : '';
+      if (new RegExp('@' + escRe(alias) + tail, 'i').test(src)) add(id);
     }
     return found;
   }

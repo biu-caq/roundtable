@@ -108,7 +108,7 @@ async function main() {
   try {
     await waitHub();
     const info = (await root('GET', '/v1/info')).data;
-    check('临时 Hub 就绪', info.version === '1.8.0', `v${info.version}`);
+    check('临时 Hub 就绪', info.version === '1.9.0', `v${info.version}`);
 
     // ===== 1. 签发 agent key（文档 §2）=====
     const issue = (agentId) => {
@@ -132,7 +132,7 @@ async function main() {
     const list = await A.request('tools/list');
     check('tools/list 返回 26 个工具', list.result.tools.length === 26, list.result.tools.map((t) => t.name).join(','));
     const hi = await A.tool('hub_info');
-    check('hub_info 可用', !hi.isError && hi.data.version === '1.8.0');
+    check('hub_info 可用', !hi.isError && hi.data.version === '1.9.0');
     note('适配器 stderr 首行', A.stderr().split('\n')[0]);
 
     const created = await A.tool('room_create', { name: 'guide-room', description: '接入自测' });
